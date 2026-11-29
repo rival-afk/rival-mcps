@@ -6,4 +6,6 @@ venv/
 .pytest_cache/
 *.log
 state.json
+session.json
 screenshots/
+.profile/
