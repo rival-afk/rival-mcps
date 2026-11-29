@@ -173,6 +173,9 @@ def merge(config_path: str, python_exe: str, server_py: str, dest_dir: str) -> N
         "type": "local",
         "command": [python_exe.replace("\\", "/"), server_py.replace("\\", "/")],
         "cwd": dest_dir.replace("\\", "/"),
+        # mcp>=2.3.0 говорит только на ревизии 2026-07-28; OpenCode 2.x по
+        # умолчанию шлёт legacy initialize, поэтому ревизию нужно зафиксировать.
+        "protocol": "2026-07-28",
     }
 
     mcp = find_key_object(masked, "mcp", root_open, root_close + 1)

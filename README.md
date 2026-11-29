@@ -37,6 +37,11 @@ MCP-сервер в OpenCode **глобально**. Флаг `--local` (`sh -s 
 3. Если подходящего конфига нет — инсталлер печатает JSON для ручной вставки, предупреждение
    и **завершается с ненулевым кодом** (больше не выглядит успешным, ничего не зарегистрировав).
 
+> `mcp>=2.3.0` говорит только на ревизии MCP **2026-07-28**, а OpenCode 2.x по умолчанию
+> шлёт legacy `initialize`. Инсталлер поэтому выставляет в записи сервера
+> `"protocol": "2026-07-28"`. Если вы добавляете pycp в конфиг вручную, это поле обязательно —
+> иначе подключение упадёт с ошибкой «initialize handshake is not accepted».
+
 После установки без CLI перезапустите OpenCode. Проверка (если CLI есть):
 `opencode mcp list` → `pycp  connected`.
 
@@ -122,7 +127,8 @@ opencode mcp add pycp -- python "C:\path\to\pycp\server.py"
       "pycp": {
         "type": "local",
         "command": ["python", "C:/path/to/pycp/server.py"],
-        "cwd": "C:/path/to/pycp"
+        "cwd": "C:/path/to/pycp",
+        "protocol": "2026-07-28"
       }
     }
   }

@@ -45,6 +45,29 @@ echo "pycp: python: $PY_EXE"
 
 # 4) register in OpenCode
 PYCP_SERVER="$DEST/server.py"
+MERGE_SCRIPT="$DEST/merge_mcp_config.py"
+if [ "$LOCAL" = "1" ]; then
+    CONFIG_DIRS="$PWD"
+else
+    CONFIG_DIRS="${XDG_CONFIG_HOME:-$HOME/.config}/opencode $HOME/.config/opencode"
+fi
+
+# CLI не умеет выставлять protocol, а mcp>=2.3.0 говорит только на 2026-07-28.
+# Нормализуем запись в конфиге после любой регистрации.
+patch_config() {
+    [ -f "$MERGE_SCRIPT" ] || return 1
+    for dir in $CONFIG_DIRS; do
+        for cfg in "$dir/opencode.jsonc" "$dir/opencode.json"; do
+            [ -f "$cfg" ] || continue
+            if "$PY" "$MERGE_SCRIPT" "$cfg" "$PY_EXE" "$PYCP_SERVER" "$DEST"; then
+                return 0
+            fi
+            echo "pycp: не удалось обновить конфиг $cfg" >&2
+        done
+    done
+    return 1
+}
+
 REGISTERED=0
 if command -v opencode >/dev/null 2>&1; then
     if [ "$LOCAL" = "1" ]; then
@@ -57,6 +80,9 @@ if command -v opencode >/dev/null 2>&1; then
         if opencode mcp add pycp --global -- "$PY_EXE" "$PYCP_SERVER"; then REGISTERED=1; fi
     fi
     if [ "$REGISTERED" = "1" ]; then
+        if ! patch_config; then
+            echo "pycp: не нашёл конфиг для выставления protocol=2026-07-28; добавьте поле вручную." >&2
+        fi
         echo "pycp: готово. Проверка: opencode mcp list  (ожидается 'pycp  connected')"
     else
         echo "pycp: 'opencode mcp add' завершилось с ошибкой. Пробую записать конфиг напрямую..." >&2
@@ -66,24 +92,10 @@ fi
 if [ "$REGISTERED" != "1" ]; then
     # CLI может отсутствовать (например, установлено только десктопное приложение).
     echo "pycp: ищу конфиг OpenCode, чтобы зарегистрироваться без CLI..."
-    if [ "$LOCAL" = "1" ]; then
-        CONFIG_DIRS="$PWD"
-    else
-        CONFIG_DIRS="${XDG_CONFIG_HOME:-$HOME/.config}/opencode $HOME/.config/opencode"
+    if patch_config; then
+        REGISTERED=1
+        echo "pycp: готово. Перезапустите OpenCode, чтобы подключить инструменты pycp."
     fi
-    MERGE_SCRIPT="$DEST/merge_mcp_config.py"
-    for dir in $CONFIG_DIRS; do
-        for cfg in "$dir/opencode.jsonc" "$dir/opencode.json"; do
-            [ -f "$cfg" ] || continue
-            [ -f "$MERGE_SCRIPT" ] || break 2
-            if "$PY" "$MERGE_SCRIPT" "$cfg" "$PY_EXE" "$PYCP_SERVER" "$DEST"; then
-                REGISTERED=1
-                echo "pycp: готово. Перезапустите OpenCode, чтобы подключить инструменты pycp."
-                break 2
-            fi
-            echo "pycp: не удалось обновить конфиг $cfg" >&2
-        done
-    done
 fi
 
 if [ "$REGISTERED" != "1" ]; then
@@ -96,7 +108,8 @@ if [ "$REGISTERED" != "1" ]; then
       "pycp": {
         "type": "local",
         "command": ["$PY_EXE", "$PYCP_SERVER"],
-        "cwd": "$DEST"
+        "cwd": "$DEST",
+        "protocol": "2026-07-28"
       }
     }
   }

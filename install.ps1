@@ -46,6 +46,38 @@ $addArgs += @("--", $pyExe, (Join-Path $Dest "server.py"))
 
 $registered = $false
 $savedEap = $ErrorActionPreference
+$mergeScript = Join-Path $Dest "merge_mcp_config.py"
+$configDirs = if ($Local) {
+    @((Get-Location).Path)
+} else {
+    @(
+        (Join-Path $env:USERPROFILE ".config\opencode"),
+        (Join-Path $env:APPDATA "opencode")
+    )
+}
+
+# CLI не умеет выставлять поле protocol, а mcp>=2.3.0 говорит только на
+# 2026-07-28. Поэтому после любой регистрации нормализуем запись в конфиге.
+function Update-PycpConfig {
+    param([string]$ConfigPath)
+    if (-not (Test-Path $ConfigPath) -or -not (Test-Path $mergeScript)) { return $false }
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & $py $mergeScript $ConfigPath $pyExe (Join-Path $Dest "server.py") $Dest 2>&1 | Out-String
+        $code = $LASTEXITCODE
+    } catch {
+        $code = 1
+        $output = $_.Exception.Message
+    } finally {
+        $ErrorActionPreference = $savedEap
+    }
+    if ($code -ne 0) {
+        Write-Warning "pycp: не удалось обновить конфиг $ConfigPath"
+        if ($output.Trim()) { Write-Warning $output.Trim() }
+    }
+    return ($code -eq 0)
+}
+
 if (Get-Command opencode -ErrorAction SilentlyContinue) {
     Write-Host "pycp: регистрирую MCP-сервер в OpenCode ($Scope)..."
     # stderr внешней команды не должен прерывать скрипт при ErrorActionPreference=Stop
@@ -62,6 +94,16 @@ if (Get-Command opencode -ErrorAction SilentlyContinue) {
     }
     if ($addCode -eq 0) {
         $registered = $true
+        $patched = $false
+        foreach ($dir in $configDirs) {
+            foreach ($name in @("opencode.jsonc", "opencode.json")) {
+                if (Update-PycpConfig (Join-Path $dir $name)) { $patched = $true; break }
+            }
+            if ($patched) { break }
+        }
+        if (-not $patched) {
+            Write-Warning "pycp: не нашёл конфиг для выставления protocol=2026-07-28; добавьте поле вручную."
+        }
         Write-Host "pycp: готово. Проверка: opencode mcp list  (ожидается 'pycp  connected')"
     } else {
         Write-Warning "pycp: 'opencode mcp add' завершилось с кодом $addCode. Пробую записать конфиг напрямую..."
@@ -73,39 +115,15 @@ if (-not $registered) {
     # CLI может отсутствовать (например, установлено только десктопное приложение).
     # Не молчим и не печатаем "на всякий случай" JSON: дописываем найденный конфиг.
     Write-Host "pycp: ищу конфиг OpenCode, чтобы зарегистрироваться без CLI..."
-    $configDirs = if ($Local) {
-        @((Get-Location).Path)
-    } else {
-        @(
-            (Join-Path $env:USERPROFILE ".config\opencode"),
-            (Join-Path $env:APPDATA "opencode")
-        )
-    }
-    $configPaths = @()
     foreach ($dir in $configDirs) {
-        $configPaths += @((Join-Path $dir "opencode.jsonc"), (Join-Path $dir "opencode.json"))
-    }
-    $mergeScript = Join-Path $Dest "merge_mcp_config.py"
-    foreach ($cfg in $configPaths) {
-        if (-not (Test-Path $cfg)) { continue }
-        if (-not (Test-Path $mergeScript)) { break }
-        $ErrorActionPreference = 'Continue'
-        try {
-            $mergeOutput = & $py $mergeScript $cfg $pyExe (Join-Path $Dest "server.py") $Dest 2>&1 | Out-String
-            $mergeCode = $LASTEXITCODE
-        } catch {
-            $mergeCode = 1
-            $mergeOutput = $_.Exception.Message
-        } finally {
-            $ErrorActionPreference = $savedEap
+        foreach ($name in @("opencode.jsonc", "opencode.json")) {
+            if (Update-PycpConfig (Join-Path $dir $name)) {
+                $registered = $true
+                Write-Host "pycp: готово. Перезапустите OpenCode, чтобы подключить инструменты pycp."
+                break
+            }
         }
-        if ($mergeCode -eq 0) {
-            $registered = $true
-            Write-Host "pycp: готово. Перезапустите OpenCode, чтобы подключить инструменты pycp."
-            break
-        }
-        Write-Warning "pycp: не удалось обновить конфиг $cfg"
-        if ($mergeOutput.Trim()) { Write-Warning $mergeOutput.Trim() }
+        if ($registered) { break }
     }
 }
 
@@ -119,7 +137,8 @@ if (-not $registered) {
       `"pycp`": {
         `"type`": `"local`",
         `"command`": [`"$($pyExe -replace '\\','/')`", `"$((Join-Path $Dest 'server.py') -replace '\\','/')`"],
-        `"cwd`": `"$($Dest -replace '\\','/')`"
+        `"cwd`": `"$($Dest -replace '\\','/')`",
+        `"protocol`": `"2026-07-28`"
       }
     }
   }
