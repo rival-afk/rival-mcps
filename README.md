@@ -15,6 +15,44 @@
 
 ## Быстрый старт
 
+### Автоустановка одной командой (выборочно)
+
+Скрипты сами клонируют репозиторий, создают venv, ставят зависимости **только выбранных**
+серверов и прописывают их в конфиг OpenCode (с правильным `protocol`). Если серверы не
+указаны — ставятся все три.
+
+**Linux / macOS (curl | sh):**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rival-afk/rival-mcps/main/install.sh | sh -s -- browcp htcp
+```
+
+**Windows PowerShell (irm | iex):**
+
+```powershell
+$env:RIVAL_MCPS = "browcp,htcp"; irm https://raw.githubusercontent.com/rival-afk/rival-mcps/main/install.ps1 | iex
+```
+
+Вместо `irm` можно использовать `iwr -useb ... | iex`. Доступные имена: `browcp`, `htcp`,
+`pycp`, `all`. При локальном запуске скрипта можно передать аргументы напрямую:
+`.\install.ps1 browcp htcp` / `sh install.sh htcp`.
+
+Полезные переменные окружения:
+
+| Переменная | Что задаёт |
+|---|---|
+| `RIVAL_MCPS` | список серверов для установки (`browcp,htcp`), по умолчанию `all` |
+| `RIVAL_MCPS_DIR` | куда клонировать репозиторий (по умолчанию `~/.local/share/rival-mcps` / `%LOCALAPPDATA%\rival-mcps`) |
+| `RIVAL_MCPS_LOCAL` | `1` — записать конфиг в текущую папку вместо глобального `~/.config/opencode` |
+| `RIVAL_MCPS_NO_REGISTER` | `1` — только скачать/установить, не трогать конфиг OpenCode |
+| `RIVAL_MCPS_SYSTEM` | `1` — не создавать venv, ставить зависимости в текущий Python |
+| `PYTHON` | интерпретатор для venv |
+
+`install.sh` также понимает флаги `--dir PATH`, `--python PATH`, `--local`, `--system`,
+`--no-register` (например `sh -s -- htcp --local`). После установки перезапустите OpenCode.
+
+### Установка вручную
+
 ```powershell
 python -m pip install -r browcp/requirements.txt -r htcp/requirements.txt -r pycp/requirements.txt
 ```
