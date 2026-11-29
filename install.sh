@@ -12,8 +12,11 @@ DEST=${RIVAL_MCPS_DIR:-$HOME/.local/share/rival-mcps}
 PY=${PYTHON:-python3}
 SELECTION=${RIVAL_MCPS:-}
 LOCAL=0
-NO_REGISTER=0
+NO_REGISTER=${RIVAL_MCPS_NO_REGISTER:-0}
 USE_VENV=1
+case "$RIVAL_MCPS_SYSTEM" in
+    1|true|yes) USE_VENV=0 ;;
+esac
 
 usage() {
     cat <<'EOF'
@@ -45,7 +48,15 @@ done
 if [ -z "$SELECTION" ]; then
     SELECTION="all"
 fi
-SELECTION=$(printf '%s' "$SELECTION" | tr ',;' '  ')
+# Разделяем и по пробелам, и по запятым/точке с запятой — без внешних утилит.
+OLDIFS=$IFS
+IFS=' ,;'
+normalized=""
+for candidate in $SELECTION; do
+    normalized="$normalized $candidate"
+done
+IFS=$OLDIFS
+SELECTION=$normalized
 
 NAMES=""
 for candidate in $SELECTION; do
@@ -57,7 +68,6 @@ for candidate in $SELECTION; do
         *) echo "неизвестный сервер: $candidate (доступны browcp, htcp, pycp, all)" >&2; exit 1 ;;
     esac
 done
-NAMES=$(printf '%s' "$NAMES" | xargs)
 
 if ! command -v git >/dev/null 2>&1; then
     echo "git не найден — установите git и повторите" >&2

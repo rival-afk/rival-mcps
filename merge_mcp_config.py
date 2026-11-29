@@ -160,7 +160,8 @@ def remove_member(text: str, masked: str, open_idx: int, close_idx: int, key: st
 
 
 def load(path: str) -> tuple[str, str, dict]:
-    with open(path, "r", encoding="utf-8") as fh:
+    # utf-8-sig: конфиг, записанный Windows PowerShell 5.1, может иметь BOM
+    with open(path, "r", encoding="utf-8-sig") as fh:
         text = fh.read()
     masked = mask_jsonc(text)
     data = json.loads(masked)

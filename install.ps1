@@ -1,4 +1,4 @@
-# rival-mcps: выборочная установка MCP-серверов через `irm ... | iex`.
+﻿# rival-mcps: выборочная установка MCP-серверов через `irm ... | iex`.
 #
 #   $env:RIVAL_MCPS = "browcp,htcp"; irm https://raw.githubusercontent.com/rival-afk/rival-mcps/main/install.ps1 | iex
 #   .\install.ps1 browcp htcp          # при локальном запуске можно просто аргументами
@@ -8,6 +8,21 @@
 #             RIVAL_MCPS_SYSTEM=1 (без venv).
 
 $ErrorActionPreference = 'Stop'
+
+# Внешние команды пишут прогресс в stderr; при ErrorActionPreference=Stop это
+# превращается в terminating error. Временно снимаем строгость только для вызова.
+function Invoke-External([string]$Exe, [string[]]$Arguments) {
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $Exe @Arguments 2>&1 |
+            ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { $_ } } |
+            Out-String | Write-Host
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $saved
+    }
+}
 
 $repoUrl = if ($env:RIVAL_MCPS_REPO) { $env:RIVAL_MCPS_REPO } else { 'https://github.com/rival-afk/rival-mcps.git' }
 $dest = if ($env:RIVAL_MCPS_DIR) { $env:RIVAL_MCPS_DIR } else { Join-Path $env:LOCALAPPDATA 'rival-mcps' }
@@ -39,14 +54,14 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git не на
 
 if (Test-Path (Join-Path $dest '.git')) {
     Write-Host "rival-mcps: обновляю $dest"
-    git -C $dest pull --ff-only 2>&1 | Out-String | Write-Host
-    if ($LASTEXITCODE -ne 0) { Write-Warning 'rival-mcps: не удалось обновить (локальные правки?) — оставляю как есть' }
+    $code = Invoke-External 'git' @('-C', $dest, 'pull', '--ff-only')
+    if ($code -ne 0) { Write-Warning 'rival-mcps: не удалось обновить (локальные правки?) — оставляю как есть' }
 } else {
     Write-Host "rival-mcps: клонирую $repoUrl -> $dest"
     $parent = Split-Path -Parent $dest
     if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
-    git clone --depth 1 $repoUrl $dest 2>&1 | Out-String | Write-Host
-    if ($LASTEXITCODE -ne 0) { throw 'rival-mcps: не удалось клонировать репозиторий' }
+    $code = Invoke-External 'git' @('clone', '--depth', '1', $repoUrl, $dest)
+    if ($code -ne 0) { throw 'rival-mcps: не удалось клонировать репозиторий' }
 }
 $dest = (Resolve-Path $dest).Path
 
@@ -57,20 +72,22 @@ if ($useSystem) {
     $winPython = Join-Path $venv 'Scripts\python.exe'
     if (-not (Test-Path $winPython)) {
         Write-Host 'rival-mcps: создаю venv'
-        & $pyCmd -m venv $venv
-        if ($LASTEXITCODE -ne 0) { throw 'rival-mcps: не удалось создать venv' }
+        $code = Invoke-External $pyCmd @('-m', 'venv', $venv)
+        if ($code -ne 0) { throw 'rival-mcps: не удалось создать venv' }
     }
     $pyExe = if (Test-Path $winPython) { $winPython } else { Join-Path $venv 'bin/python' }
 }
 
 foreach ($name in $selected) {
     Write-Host "rival-mcps: ставлю зависимости $name"
-    & $pyExe -m pip install --disable-pip-version-check -r (Join-Path $dest "$name\requirements.txt") 2>&1 | Out-String | Write-Host
-    if ($LASTEXITCODE -ne 0) { throw "rival-mcps: не удалось установить зависимости $name" }
+    $code = Invoke-External $pyExe @('-m', 'pip', 'install', '--disable-pip-version-check', '-r', (Join-Path $dest "$name\requirements.txt"))
+    if ($code -ne 0) { throw "rival-mcps: не удалось установить зависимости $name" }
 }
 
 if (-not $noRegister) {
-    $configDirs = if ($localConfig) {
+    # [string[]] обязателен: без него PowerShell разворачивает массив из одного
+    # элемента в строку, и $configDirs[0] превращается в первую букву пути.
+    [string[]]$configDirs = if ($localConfig) {
         @((Get-Location).Path)
     } else {
         @((Join-Path $env:USERPROFILE '.config\opencode'), (Join-Path $env:APPDATA 'opencode'))
@@ -91,12 +108,12 @@ if (-not $noRegister) {
   "$schema": "https://opencode.ai",
   "mcp": { "servers": {} }
 }
-'@ | Set-Content -Encoding utf8 -Path $configPath
+'@ | ForEach-Object { [IO.File]::WriteAllText($configPath, $_, (New-Object System.Text.UTF8Encoding($false))) }
     }
     $mergeScript = Join-Path $dest 'merge_mcp_config.py'
     foreach ($name in $selected) {
-        & $pyExe $mergeScript add $configPath $name $pyExe (Join-Path $dest "$name\server.py") (Join-Path $dest $name) 2>&1 | Out-String | Write-Host
-        if ($LASTEXITCODE -ne 0) { throw "rival-mcps: не удалось зарегистрировать $name в $configPath" }
+        $code = Invoke-External $pyExe @($mergeScript, 'add', $configPath, $name, $pyExe, (Join-Path $dest "$name\server.py"), (Join-Path $dest $name))
+        if ($code -ne 0) { throw "rival-mcps: не удалось зарегистрировать $name в $configPath" }
     }
     Write-Host "rival-mcps: зарегистрировано в $configPath — перезапустите OpenCode"
 }
